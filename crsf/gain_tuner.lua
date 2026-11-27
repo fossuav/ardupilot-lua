@@ -6,10 +6,24 @@
 local crsf_helper = require('crsf_helper')
 
 -- MAVLink severity for GCS messages
-local MAV_SEVERITY = {INFO = 6, WARNING = 4, ERROR = 3}
+local MAV_SEVERITY = crsf_helper.MAV_SEVERITY
 local CRSF_COMMAND_STATUS = crsf_helper.CRSF_COMMAND_STATUS
 
 local TUNING_UNIT = "%"
+
+-- AUTOTUNE_AXES bits
+local AUTOTUNE_AXIS_ROLL = 1
+local AUTOTUNE_AXIS_PITCH = 2
+local AUTOTUNE_AXIS_YAW = 4
+local AUTOTUNE_AXIS_YAW_D = 8
+local AUTOTUNE_AXES_ROLL_PITCH = AUTOTUNE_AXIS_ROLL | AUTOTUNE_AXIS_PITCH
+
+-- AUTOTUNE_GMBK values behind the Backoff selection
+local GMBK_SOFT = 0.25
+local GMBK_FIRM = 0.1
+
+-- LOG_BITMASK bit 0: fast attitude logging
+local LOG_BITMASK_FAST_ATT = 1
 
 -- State variable to hold the currently selected gains to tune.
 local gains_to_tune_selection = "All" -- Default to "All"
@@ -232,8 +246,9 @@ local function reset_gain_selectors()
     if yaw_gain_item then yaw_gain_item.current_idx = default_gain_idx end
 end
 
--- Gains live at the top level alongside their Save/Revert, so they are not
--- affected by the sub-menu return bug.
+-- Save the axis gains and make them the revert baseline. Gains live at the top
+-- level alongside their Save/Revert, so they are not affected by the sub-menu
+-- return bug.
 local function save_gains()
     for _, gains in pairs(axis_gains) do
         for _, gain_info in ipairs(gains) do
@@ -245,6 +260,7 @@ local function save_gains()
     gcs:send_text(MAV_SEVERITY.INFO, "Gains saved.")
 end
 
+-- Restore the axis gains to their baseline and return the selectors to Hold.
 local function revert_gains()
     for _, gains in pairs(original_gains) do
         for _, gain_info in ipairs(gains) do
@@ -255,24 +271,28 @@ local function revert_gains()
     gcs:send_text(MAV_SEVERITY.INFO, "Gains reverted.")
 end
 
+-- Save the autotune settings and make them the revert baseline.
 local function save_autotune()
     save_param_group(autotune_params)
     original_autotune = capture_baseline(autotune_params)
     gcs:send_text(MAV_SEVERITY.INFO, "Autotune settings saved.")
 end
 
+-- Restore the autotune settings to their baseline.
 local function revert_autotune()
     revert_param_group(original_autotune)
     sync_menu_selections_to_params()
     gcs:send_text(MAV_SEVERITY.INFO, "Autotune settings reverted.")
 end
 
+-- Save the logging settings and make them the revert baseline.
 local function save_logging()
     save_param_group(logging_params)
     original_logging = capture_baseline(logging_params)
     gcs:send_text(MAV_SEVERITY.INFO, "Logging settings saved.")
 end
 
+-- Restore the logging settings to their baseline.
 local function revert_logging()
     revert_param_group(original_logging)
     sync_menu_selections_to_params()
@@ -293,6 +313,7 @@ local function save_all_settings()
     gcs:send_text(MAV_SEVERITY.INFO, "All settings saved.")
 end
 
+-- Restore every area to its baseline.
 local function revert_all_settings()
     for _, gains in pairs(original_gains) do
         for _, gain_info in ipairs(gains) do
@@ -330,9 +351,9 @@ local function set_fast_attitude(enable)
     local log_bitmask = Parameter('LOG_BITMASK')
     local current_val = log_bitmask:get()
     if enable then
-        log_bitmask:set(current_val | 1)
+        log_bitmask:set(current_val | LOG_BITMASK_FAST_ATT)
     else
-        log_bitmask:set(current_val & (~1))
+        log_bitmask:set(current_val & (~LOG_BITMASK_FAST_ATT))
     end
 end
 
@@ -342,8 +363,8 @@ local function get_log_mode_idx()
     if Parameter('LOG_REPLAY'):get() == 1 then
         return 3 -- Replay
     end
-    if Parameter('LOG_BITMASK'):get() % 2 ~= 0 then
-        return 2 -- Fast Attitude (bit 0 set)
+    if (Parameter('LOG_BITMASK'):get() & LOG_BITMASK_FAST_ATT) ~= 0 then
+        return 2 -- Fast Attitude
     end
     return 1 -- Normal
 end
@@ -352,11 +373,11 @@ end
 -- 1 = None, 2 = Roll/Pitch, 3 = Yaw, 4 = Yaw D
 local function get_autotune_setup_idx()
     local axes = Parameter('AUTOTUNE_AXES'):get()
-    if axes == 3 then
+    if axes == AUTOTUNE_AXES_ROLL_PITCH then
         return 2
-    elseif axes == 4 then
+    elseif axes == AUTOTUNE_AXIS_YAW then
         return 3
-    elseif axes == 8 then
+    elseif axes == AUTOTUNE_AXIS_YAW_D then
         return 4
     end
     return 1
@@ -365,7 +386,7 @@ end
 -- Returns the 1-based Autotune Backoff index for the current AUTOTUNE_GMBK.
 -- 1 = Soft Tune, 2 = Firm Tune
 local function get_backoff_idx()
-    if Parameter('AUTOTUNE_GMBK'):get() == 0.1 then
+    if Parameter('AUTOTUNE_GMBK'):get() == GMBK_FIRM then
         return 2
     end
     return 1
@@ -413,11 +434,11 @@ end
 -- Callback for the Autotune Setup selection
 local function on_autotune_setup_change(selection)
     if selection == "Roll/Pitch" then
-        setup_autotune(3, "Roll/Pitch")
+        setup_autotune(AUTOTUNE_AXES_ROLL_PITCH, "Roll/Pitch")
     elseif selection == "Yaw" then
-        setup_autotune(4, "Yaw")
+        setup_autotune(AUTOTUNE_AXIS_YAW, "Yaw")
     elseif selection == "Yaw D" then
-        setup_autotune(8, "Yaw D")
+        setup_autotune(AUTOTUNE_AXIS_YAW_D, "Yaw D")
     elseif selection == "None" then
         param:set('AUTOTUNE_AXES', 0)
         gcs:send_text(MAV_SEVERITY.INFO, "Autotune axes disabled.")
@@ -428,11 +449,11 @@ end
 local function on_backoff_change(selection)
     local autotune_gmbk = Parameter('AUTOTUNE_GMBK')
     if selection == "Soft Tune" then
-        autotune_gmbk:set(0.25)
-        gcs:send_text(MAV_SEVERITY.INFO, "Autotune Backoff set to 0.25 (Soft).")
+        autotune_gmbk:set(GMBK_SOFT)
+        gcs:send_text(MAV_SEVERITY.INFO, string.format("Autotune Backoff set to %.2f (Soft).", GMBK_SOFT))
     elseif selection == "Firm Tune" then
-        autotune_gmbk:set(0.1)
-        gcs:send_text(MAV_SEVERITY.INFO, "Autotune Backoff set to 0.1 (Firm).")
+        autotune_gmbk:set(GMBK_FIRM)
+        gcs:send_text(MAV_SEVERITY.INFO, string.format("Autotune Backoff set to %.1f (Firm).", GMBK_FIRM))
     end
 end
 
