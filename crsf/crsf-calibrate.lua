@@ -163,6 +163,10 @@ end
 --- Schedules a flight controller reboot to apply calibration results.
 local function callback_reboot(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
+        if arming:is_armed() then
+            gcs:send_text(MAV_SEVERITY.WARNING, "Disarm to reboot")
+            return CRSF_COMMAND_STATUS.READY, "Disarm first"
+        end
         gcs:send_text(MAV_SEVERITY.WARNING, "Rebooting...")
         reboot_time_ms = millis():tofloat() + REBOOT_DELAY_MS
         return CRSF_COMMAND_STATUS.READY, "Rebooting"
@@ -240,8 +244,14 @@ end
 local function main_loop()
     if reboot_time_ms and millis():tofloat() >= reboot_time_ms then
         reboot_time_ms = nil
-        vehicle:reboot(false)
-        return  -- FC is rebooting, won't return
+        -- vehicle:reboot() does not check arming, so check again in case the
+        -- vehicle armed during the delay
+        if arming:is_armed() then
+            gcs:send_text(MAV_SEVERITY.WARNING, "Reboot cancelled: armed")
+        else
+            vehicle:reboot(false)
+            return  -- FC is rebooting, won't return
+        end
     end
 
     local next_fn, next_delay = crsf_event_handler()
