@@ -61,7 +61,7 @@ local function create_number_entry(name, value, min, max, default, dpoint, step,
     local packed_max = math.floor(max * scale + 0.5)
     local packed_default = math.floor(default * scale + 0.5)
     local packed_step = math.floor(step * scale + 0.5)
-    return string.pack(">BzllllBlz", CRSF_PARAM_TYPE.FLOAT, name, packed_value, packed_min,
+    return string.pack(">Bzi4i4i4i4Bi4z", CRSF_PARAM_TYPE.FLOAT, name, packed_value, packed_min,
         packed_max, packed_default, dpoint or 0, packed_step, unit or "")
 end
 
@@ -214,7 +214,7 @@ local function event_loop()
             elseif item_def.type == 'NUMBER' then
                  local scale = 10^(item_def.dpoint or 0)
                  local packed_value = math.floor(item_def.current_val * scale + 0.5)
-                 local packed_data = string.pack('>l', packed_value)
+                 local packed_data = string.pack('>i4', packed_value)
                  crsf:send_write_response(packed_data)
             end
             goto reschedule -- Skip callback logic
@@ -235,7 +235,7 @@ local function event_loop()
             end
         elseif item_def.type == 'NUMBER' then
             if #payload >= 4 then
-                local raw_value = string.unpack(">l", payload)
+                local raw_value = string.unpack(">i4", payload)
                 local scale = 10^(item_def.dpoint or 0)
                 new_value = math.max(item_def.min, math.min(item_def.max, raw_value / scale))
             end
@@ -296,7 +296,7 @@ local function event_loop()
             -- The value is the 4-byte int32_t
             local scale = 10^(item_def.dpoint or 0)
             local packed_value = math.floor(item_def.current_val * scale + 0.5)
-            local packed_data = string.pack('>l', packed_value)
+            local packed_data = string.pack('>i4', packed_value)
             crsf:send_write_response(packed_data)
         end
     end
