@@ -1,8 +1,6 @@
 -- crsf_helper.lua
 -- A reusable helper library to simplify the creation of ArduPilot CRSF menus.
 -- This library abstracts away the complexity of binary packing/unpacking and event loop management.
--- Version 6.4: Adds default handling for COMMAND POLL requests in the event loop,
---              ensuring state synchronization even if script callbacks ignore POLL.
 
 local helper = {}
 
@@ -76,7 +74,7 @@ end
 local function create_command_entry(name, status, info)
     status = status or CRSF_COMMAND_STATUS.READY
     info = info or "Execute"
-    local timeout = 50 -- 5s timeout, increased from 1s for long-running cals
+    local timeout = 50 -- 100ms units: 5s, so a slow calibration does not time out
     return string.pack(">BzBBz", CRSF_PARAM_TYPE.COMMAND, name, status, timeout, info)
 end
 
@@ -150,7 +148,8 @@ local function event_loop()
     -- ## 1. Peek at the event queue to see if there's anything to do ##
     local count, param_id, payload, events = crsf:peek_menu_event()
 
-    -- If the queue is empty, reschedule with the (now dynamic) idle delay.
+    -- If the queue is empty, keep polling fast for a second while the TX may
+    -- still be browsing, then drop to the idle rate.
     if count == 0 then
         idle_backoff = idle_backoff + 1
         if idle_backoff > (1000/ACTIVE_DELAY) then -- no events in a second so switch to idle
@@ -245,8 +244,8 @@ local function event_loop()
         end
 
         if new_value ~= nil then
-            -- pcall now expects return values for command state
-            -- For POLL, callback might return nil or fewer than 2 values if unhandled
+            -- A COMMAND callback returns its new status and info text, or nil
+            -- (typically for POLL) to keep the current state.
             local success, ret_status, ret_info = pcall(item_def.callback, new_value)
 
             if not success then
@@ -315,7 +314,7 @@ function helper.register_menu(menu_definition)
     -- Create the top-level menu for this specific script
     local top_level_menu_obj = crsf:add_menu(menu_definition.name)
     if top_level_menu_obj then
-        -- This function now populates the local menu_items and crsf_objects tables
+        -- Populates the local menu_items and crsf_objects tables
         parse_menu(menu_definition, top_level_menu_obj)
         gcs:send_text(MAV_SEVERITY.INFO, "CRSF: Built menu '" .. menu_definition.name .. "'")
     else

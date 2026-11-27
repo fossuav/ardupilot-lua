@@ -2,7 +2,6 @@
 -- crsf-fft.lua
 -- A CRSF menu for configuring FFT spectrum visualization settings.
 -- Provides in-field configuration of FFT visualization directly from the transmitter.
--- Version 1.0
 --]]
 
 local crsf_helper = require('crsf_helper')

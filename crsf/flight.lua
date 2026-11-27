@@ -1,6 +1,5 @@
 -- flight.lua
 -- A CRSF menu for in-flight adjustments and utility functions.
--- Version 1.4: Added Save and Revert functionality.
 
 local crsf_helper = require('crsf_helper')
 

@@ -1,7 +1,5 @@
 -- gain_tuner.lua
 -- A script to provide a CRSF menu for in-flight PID gain tuning and utility functions.
--- Version 3.3: Per-area Save/Revert so each sub-menu persists independently
---              (TBS firmware drops to the scripts root when leaving a sub-menu).
 -- Allows for setting key PID gains for an entire axis at once.
 -- Includes Save/Revert, stateful percentage-based adjustments, and utility functions.
 
@@ -31,7 +29,7 @@ local function bind_param(name)
 end
 
 -- Group parameters by axis into tables for easier handling.
--- Added a 'type' field to each gain for easy filtering.
+-- Each gain's type lets Gains to Tune pick out P, I, D or angle P.
 local axis_gains = {
     Roll = {
         {param = assert(Parameter('ATC_RAT_RLL_P'), "Failed to find ATC_RAT_RLL_P"), name = "Roll P", type = "P"},
@@ -379,7 +377,7 @@ local function setup_autotune(axes_value, name)
     gcs:send_text(MAV_SEVERITY.INFO, "Autotune configured for: " .. name)
 end
 
--- Callback for the new Autotune Setup selection
+-- Callback for the Autotune Setup selection
 local function on_autotune_setup_change(selection)
     if selection == "Roll/Pitch" then
         setup_autotune(3, "Roll/Pitch")
@@ -418,7 +416,7 @@ end
 -- # MENU DEFINITION
 -- ####################
 
--- Define the shared options for the new gain selection menus
+-- Options shared by the three axis gain selections
 local gain_options_base = {"+50", "+25", "+10", "+5", "Hold", "-5", "-10", "-25", "-50"}
 
 -- Build the options table with the unit appended to each value except "Hold"
@@ -487,7 +485,7 @@ local menu_definition = {
         pitch_gain_item,
         yaw_gain_item,
 
-        -- ====== SETTINGS MENU (NEW) ======
+        -- ====== SETTINGS MENU ======
         {
             type = 'MENU',
             name = "Settings",

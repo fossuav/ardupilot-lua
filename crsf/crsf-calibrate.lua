@@ -1,6 +1,6 @@
 --[[
 -- A script to perform ArduPilot calibrations using a custom CRSF menu.
--- This script uses the enhanced crsf_helper.lua library (v6.1+)
+-- It needs crsf_helper.lua installed in APM/scripts/modules.
 --]]
 
 -- Load the CRSF helper library and its shared constants
