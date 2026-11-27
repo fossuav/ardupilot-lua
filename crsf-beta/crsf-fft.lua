@@ -423,6 +423,10 @@ end
 --- Reboot command callback
 local function on_reboot_command(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
+        if arming:is_armed() then
+            gcs:send_text(MAV_SEVERITY.WARNING, "FFT: Disarm to reboot")
+            return CRSF_COMMAND_STATUS.READY, "Disarm first"
+        end
         if pending_reboot then
             -- Schedule reboot with delay to allow CRSF response to be sent
             gcs:send_text(MAV_SEVERITY.WARNING, "FFT: Rebooting")
@@ -575,8 +579,14 @@ local function main_loop()
     -- Check for scheduled reboot (must happen before CRSF event handling)
     if reboot_time_ms and millis():tofloat() >= reboot_time_ms then
         reboot_time_ms = nil
-        vehicle:reboot(false)
-        return  -- FC is rebooting, won't return
+        -- vehicle:reboot() does not check arming, so check again in case the
+        -- vehicle armed during the delay
+        if arming:is_armed() then
+            gcs:send_text(MAV_SEVERITY.WARNING, "FFT: Reboot cancelled: armed")
+        else
+            vehicle:reboot(false)
+            return  -- FC is rebooting, won't return
+        end
     end
 
     -- Delegate to CRSF event handler
