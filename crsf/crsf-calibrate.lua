@@ -14,6 +14,13 @@ local MAV_CMD_DO_START_MAG_CAL = 42424
 local MAV_CMD_DO_ACCEPT_MAG_CAL = 42425
 local MAV_CMD_DO_CANCEL_MAG_CAL = 42426
 
+-- MAV_CMD_PREFLIGHT_CALIBRATION argument values (MAVLink PREFLIGHT_CALIBRATION_*)
+local CAL_GYRO = 1                 -- param1
+local CAL_COMPASS_FORCE_SAVE = 76  -- param2
+local CAL_ACCEL_TRIM = 2           -- param5
+local CAL_ACCEL_SIMPLE = 4         -- param5
+local CAL_ACCEL_FORCE_SAVE = 76    -- param5
+
 -- This script-local variable tracks the state of the multi-step compass calibration
 local compass_cal_running = false
 
@@ -89,7 +96,7 @@ end
 --- Handles the simple, one-shot gyro calibration.
 local function callback_gyro_cal(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p1 = 1 })
+        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p1 = CAL_GYRO })
         gcs:send_text(MAV_SEVERITY.INFO, "Gyros calibrated")
     end
     -- Always return to READY state
@@ -99,7 +106,7 @@ end
 --- Handles the simple, one-shot accel calibration.
 local function callback_accel_cal(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p5 = 4 })
+        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p5 = CAL_ACCEL_SIMPLE })
         gcs:send_text(MAV_SEVERITY.INFO, "Accels calibrated")
     end
     return CRSF_COMMAND_STATUS.READY, "Execute"
@@ -108,7 +115,7 @@ end
 --- Handles the simple, one-shot "force" accel calibration.
 local function callback_force_accel_cal(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p5 = 76 })
+        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p5 = CAL_ACCEL_FORCE_SAVE })
         gcs:send_text(MAV_SEVERITY.INFO, "Accels force calibrated")
     end
     return CRSF_COMMAND_STATUS.READY, "Execute"
@@ -117,7 +124,7 @@ end
 --- Handles the simple, one-shot "force" compass calibration.
 local function callback_force_compass_cal(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p2 = 76 })
+        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p2 = CAL_COMPASS_FORCE_SAVE })
         gcs:send_text(MAV_SEVERITY.INFO, "Compass force calibrated")
     end
     return CRSF_COMMAND_STATUS.READY, "Execute"
@@ -126,7 +133,7 @@ end
 --- Handles the simple, one-shot AHRS trim.
 local function callback_ahrs_trim(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p5 = 2 })
+        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p5 = CAL_ACCEL_TRIM })
         gcs:send_text(MAV_SEVERITY.INFO, "AHRS trimmed")
     end
     return CRSF_COMMAND_STATUS.READY, "Execute"
