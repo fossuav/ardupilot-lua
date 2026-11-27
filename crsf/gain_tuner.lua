@@ -129,6 +129,7 @@ populate_original_values()
 -- ####################
 -- These need to be declared here so they can be accessed by the callback functions
 local roll_gain_item, pitch_gain_item, yaw_gain_item
+local autotune_setup_item, backoff_item, batch_log_item, log_mode_item
 local default_gain_idx = 5 -- 1-based index for "Hold"
 
 -- Forward declaration for the sync function to resolve scope issues
@@ -347,6 +348,38 @@ local function get_log_mode_idx()
     return 1 -- Normal
 end
 
+-- Returns the 1-based Autotune Setup index for the current AUTOTUNE_AXES.
+-- 1 = None, 2 = Roll/Pitch, 3 = Yaw, 4 = Yaw D
+local function get_autotune_setup_idx()
+    local axes = Parameter('AUTOTUNE_AXES'):get()
+    if axes == 3 then
+        return 2
+    elseif axes == 4 then
+        return 3
+    elseif axes == 8 then
+        return 4
+    end
+    return 1
+end
+
+-- Returns the 1-based Autotune Backoff index for the current AUTOTUNE_GMBK.
+-- 1 = Soft Tune, 2 = Firm Tune
+local function get_backoff_idx()
+    if Parameter('AUTOTUNE_GMBK'):get() == 0.1 then
+        return 2
+    end
+    return 1
+end
+
+-- Returns the 1-based Batch Logging index for the current INS_LOG_BAT_MASK.
+-- 1 = Off, 2 = On
+local function get_batch_log_idx()
+    if Parameter('INS_LOG_BAT_MASK'):get() ~= 0 then
+        return 2
+    end
+    return 1
+end
+
 -- Callback for the Log Mode selection. The three modes are mutually exclusive.
 local function on_log_mode_change(selection)
     local log_replay = Parameter('LOG_REPLAY')
@@ -475,6 +508,35 @@ yaw_gain_item = {
     callback = function(selection) on_axis_gain_change("Yaw", selection) end
 }
 
+-- Selections that show a parameter's state, kept so a revert can resync them
+autotune_setup_item = {
+    type = 'SELECTION',
+    name = "Setup",
+    options = {"None", "Roll/Pitch", "Yaw", "Yaw D"},
+    default = get_autotune_setup_idx(),
+    callback = on_autotune_setup_change
+}
+backoff_item = {
+    type = 'SELECTION',
+    name = "Backoff",
+    options = {"Soft Tune", "Firm Tune"},
+    default = get_backoff_idx(),
+    callback = on_backoff_change
+}
+batch_log_item = {
+    type = 'SELECTION',
+    name = "Batch Logging",
+    options = {"Off", "On"},
+    default = get_batch_log_idx(),
+    callback = on_batch_log_change
+}
+log_mode_item = {
+    type = 'SELECTION',
+    name = "Log Mode",
+    options = {"Normal", "Fast Attitude", "Replay"},
+    default = get_log_mode_idx(),
+    callback = on_log_mode_change
+}
 
 -- This table defines the complete menu structure.
 local menu_definition = {
@@ -505,20 +567,8 @@ local menu_definition = {
             type = 'MENU',
             name = "Autotune",
             items = {
-                {
-                    type = 'SELECTION',
-                    name = "Setup",
-                    options = {"None", "Roll/Pitch", "Yaw", "Yaw D"},
-                    default = 1, -- 1-based index for "None"
-                    callback = on_autotune_setup_change
-                },
-                {
-                    type = 'SELECTION',
-                    name = "Backoff",
-                    options = {"Soft Tune", "Firm Tune"},
-                    default = 1, -- 1-based index for "Soft Tune"
-                    callback = on_backoff_change
-                },
+                autotune_setup_item,
+                backoff_item,
                 {
                     type = 'COMMAND',
                     name = "Save Autotune",
@@ -550,20 +600,8 @@ local menu_definition = {
             type = 'MENU',
             name = "Logging",
             items = {
-                {
-                    type = 'SELECTION',
-                    name = "Batch Logging",
-                    options = {"Off", "On"},
-                    default = 1, -- 1-based index for "Off"
-                    callback = on_batch_log_change
-                },
-                {
-                    type = 'SELECTION',
-                    name = "Log Mode",
-                    options = {"Normal", "Fast Attitude", "Replay"},
-                    default = 1, -- 1-based index for "Normal"
-                    callback = on_log_mode_change
-                },
+                batch_log_item,
+                log_mode_item,
                 {
                     type = 'COMMAND',
                     name = "Save Logging",
@@ -664,115 +702,14 @@ local menu_definition = {
 -- # INITIALIZATION
 -- ####################
 
--- Helper function to find a menu item by its name property
-local function find_item_by_name(items_table, name)
-    if not items_table then return nil end
-    for _, item in ipairs(items_table) do
-        -- Use string.match to find the base name, ignoring the dynamic suffix
-        if item.name and string.match(item.name, "^" .. name) then
-            return item
-        end
-    end
-    return nil
-end
-
 -- Synchronizes the current selection index of menu items with their underlying parameter values.
 -- This is used after a revert to ensure the UI display is correct.
 sync_menu_selections_to_params = function()
-    -- Autotune Setup
-    local autotune_menu = find_item_by_name(menu_definition.items, "Autotune")
-    if autotune_menu then
-        local setup_selection = find_item_by_name(autotune_menu.items, "Setup")
-        if setup_selection then
-            local autotune_axes_param = assert(Parameter('AUTOTUNE_AXES'), "AUTOTUNE_AXES param not found")
-            local current_axes_val = autotune_axes_param:get()
-            if current_axes_val == 3 then setup_selection.current_idx = 2 -- "Roll/Pitch"
-            elseif current_axes_val == 4 then setup_selection.current_idx = 3 -- "Yaw"
-            elseif current_axes_val == 8 then setup_selection.current_idx = 4 -- "Yaw D"
-            else setup_selection.current_idx = 1 -- "None"
-            end
-        end
-
-        local backoff_selection = find_item_by_name(autotune_menu.items, "Backoff")
-        if backoff_selection then
-            local gmbk_param = assert(Parameter('AUTOTUNE_GMBK'), "AUTOTUNE_GMBK param not found")
-            if gmbk_param:get() == 0.1 then
-                backoff_selection.current_idx = 2 -- "Firm Tune"
-            else
-                backoff_selection.current_idx = 1 -- "Soft Tune"
-            end
-        end
-    end
-
-    -- Logging Settings
-    local logging_menu = find_item_by_name(menu_definition.items, "Logging")
-    if logging_menu then
-        local batch_log_selection = find_item_by_name(logging_menu.items, "Batch Logging")
-        if batch_log_selection then
-            local bat_mask_param = assert(Parameter('INS_LOG_BAT_MASK'), "INS_LOG_BAT_MASK param not found")
-            if bat_mask_param:get() ~= 0 then
-                batch_log_selection.current_idx = 2 -- "On"
-            else
-                batch_log_selection.current_idx = 1 -- "Off"
-            end
-        end
-
-        local log_mode_selection = find_item_by_name(logging_menu.items, "Log Mode")
-        if log_mode_selection then
-            log_mode_selection.current_idx = get_log_mode_idx()
-        end
-    end
+    autotune_setup_item.current_idx = get_autotune_setup_idx()
+    backoff_item.current_idx = get_backoff_idx()
+    batch_log_item.current_idx = get_batch_log_idx()
+    log_mode_item.current_idx = get_log_mode_idx()
 end
-
--- Dynamically set initial menu values based on current parameter states
-local function initialize_menu_defaults()
-    -- Autotune Setup
-    local autotune_menu = find_item_by_name(menu_definition.items, "Autotune")
-    if autotune_menu then
-        local setup_selection = find_item_by_name(autotune_menu.items, "Setup")
-        if setup_selection then
-            local autotune_axes_param = assert(Parameter('AUTOTUNE_AXES'), "AUTOTUNE_AXES param not found")
-            local current_axes_val = autotune_axes_param:get()
-            if current_axes_val == 3 then setup_selection.default = 2 -- "Roll/Pitch"
-            elseif current_axes_val == 4 then setup_selection.default = 3 -- "Yaw"
-            elseif current_axes_val == 8 then setup_selection.default = 4 -- "Yaw D"
-            else setup_selection.default = 1 -- "None"
-            end
-        end
-
-        local backoff_selection = find_item_by_name(autotune_menu.items, "Backoff")
-        if backoff_selection then
-            local gmbk_param = assert(Parameter('AUTOTUNE_GMBK'), "AUTOTUNE_GMBK param not found")
-            if gmbk_param:get() == 0.1 then
-                backoff_selection.default = 2 -- "Firm Tune"
-            else
-                backoff_selection.default = 1 -- "Soft Tune"
-            end
-        end
-    end
-
-    -- Logging Settings
-    local logging_menu = find_item_by_name(menu_definition.items, "Logging")
-    if logging_menu then
-        local batch_log_selection = find_item_by_name(logging_menu.items, "Batch Logging")
-        if batch_log_selection then
-            local bat_mask_param = assert(Parameter('INS_LOG_BAT_MASK'), "INS_LOG_BAT_MASK param not found")
-            if bat_mask_param:get() ~= 0 then
-                batch_log_selection.default = 2 -- "On"
-            else
-                batch_log_selection.default = 1 -- "Off"
-            end
-        end
-
-        local log_mode_selection = find_item_by_name(logging_menu.items, "Log Mode")
-        if log_mode_selection then
-            log_mode_selection.default = get_log_mode_idx()
-        end
-    end
-end
-
--- Run initialization
-initialize_menu_defaults()
 
 -- 1. Register this script's menu definition with the helper.
 return crsf_helper.register_menu(menu_definition)
