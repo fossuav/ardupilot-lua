@@ -21,6 +21,9 @@ local AUTOTUNE_AXES_ROLL_PITCH = AUTOTUNE_AXIS_ROLL | AUTOTUNE_AXIS_PITCH
 -- AUTOTUNE_GMBK values behind the Backoff selection
 local GMBK_SOFT = 0.25
 local GMBK_FIRM = 0.1
+-- AUTOTUNE_GMBK is single precision, so 0.1 reads back as 0.10000000149 and
+-- never equals GMBK_FIRM. Far above that rounding, far below the 0.15 gap.
+local GMBK_MATCH_TOLERANCE = 0.001
 
 -- LOG_BITMASK bit 0: fast attitude logging
 local LOG_BITMASK_FAST_ATT = 1
@@ -386,7 +389,7 @@ end
 -- Returns the 1-based Autotune Backoff index for the current AUTOTUNE_GMBK.
 -- 1 = Soft Tune, 2 = Firm Tune
 local function get_backoff_idx()
-    if Parameter('AUTOTUNE_GMBK'):get() == GMBK_FIRM then
+    if math.abs(Parameter('AUTOTUNE_GMBK'):get() - GMBK_FIRM) < GMBK_MATCH_TOLERANCE then
         return 2
     end
     return 1
