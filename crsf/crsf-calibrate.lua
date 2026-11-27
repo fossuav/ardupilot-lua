@@ -23,6 +23,9 @@ local CAL_ACCEL_TRIM = 2           -- param5
 local CAL_ACCEL_SIMPLE = 4         -- param5
 local CAL_ACCEL_FORCE_SAVE = 76    -- param5
 
+-- gcs:run_command_int result for a command that succeeded
+local MAV_RESULT_ACCEPTED = 0
+
 -- This script-local variable tracks the state of the multi-step compass calibration
 local compass_cal_running = false
 
@@ -38,6 +41,18 @@ local REBOOT_DELAY_MS = 300
 -- These functions are called by the helper's event loop.
 -- They must return the new status and info text for the command item.
 
+--- Runs a one-shot calibration and reports how it went. Returns the command
+--- item's new state: "Execute" if the calibration succeeded, "Failed" if not.
+local function run_calibration(args, done_text, name)
+    local result = gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, args)
+    if result == MAV_RESULT_ACCEPTED then
+        gcs:send_text(MAV_SEVERITY.INFO, done_text)
+        return CRSF_COMMAND_STATUS.READY, "Execute"
+    end
+    gcs:send_text(MAV_SEVERITY.WARNING, string.format("%s failed (MAV_RESULT %s)", name, tostring(result)))
+    return CRSF_COMMAND_STATUS.READY, "Failed"
+end
+
 --- Handles the compass calibration. Backing out of the menu leaves the cal
 --- running (it autosaves) so the progress messages can be watched.
 local function callback_compass_cal(command_action)
@@ -46,11 +61,17 @@ local function callback_compass_cal(command_action)
         if compass_cal_running then
             -- Was already running, cancel it first just in case
             gcs:run_command_int(MAV_CMD_DO_CANCEL_MAG_CAL, { p3 = 1 })
+            compass_cal_running = false
         end
 
         -- Start the new calibration
+        local result = gcs:run_command_int(MAV_CMD_DO_START_MAG_CAL, { p3 = 1 })
+        if result ~= MAV_RESULT_ACCEPTED then
+            gcs:send_text(MAV_SEVERITY.WARNING,
+                string.format("Compass cal failed to start (MAV_RESULT %s)", tostring(result)))
+            return CRSF_COMMAND_STATUS.READY, "Failed"
+        end
         compass_cal_running = true
-        gcs:run_command_int(MAV_CMD_DO_START_MAG_CAL, { p3 = 1 })
         gcs:send_text(MAV_SEVERITY.INFO, "Compass cal running...")
 
         -- Tell the helper to update the TX UI to "Accept"
@@ -59,9 +80,13 @@ local function callback_compass_cal(command_action)
     elseif command_action == CRSF_COMMAND_STATUS.CONFIRM then
         -- User pressed "Accept"
         if compass_cal_running then
-            gcs:run_command_int(MAV_CMD_DO_ACCEPT_MAG_CAL, { p3 = 1 })
-            gcs:send_text(MAV_SEVERITY.INFO, "Compass calibration accepted")
-            compass_cal_running = false
+            if gcs:run_command_int(MAV_CMD_DO_ACCEPT_MAG_CAL, { p3 = 1 }) == MAV_RESULT_ACCEPTED then
+                gcs:send_text(MAV_SEVERITY.INFO, "Compass calibration accepted")
+                compass_cal_running = false
+            else
+                -- Accept fails until the calibration has finished
+                gcs:send_text(MAV_SEVERITY.INFO, "Compass cal not complete; autosaves on success")
+            end
         end
 
         -- Tell the helper to update the TX UI back to "Execute"
@@ -98,18 +123,15 @@ end
 --- Handles the simple, one-shot gyro calibration.
 local function callback_gyro_cal(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p1 = CAL_GYRO })
-        gcs:send_text(MAV_SEVERITY.INFO, "Gyros calibrated")
+        return run_calibration({ p1 = CAL_GYRO }, "Gyros calibrated", "Gyro cal")
     end
-    -- Always return to READY state
     return CRSF_COMMAND_STATUS.READY, "Execute"
 end
 
 --- Handles the simple, one-shot accel calibration.
 local function callback_accel_cal(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { x = CAL_ACCEL_SIMPLE })
-        gcs:send_text(MAV_SEVERITY.INFO, "Accels calibrated")
+        return run_calibration({ x = CAL_ACCEL_SIMPLE }, "Accels calibrated", "Accel cal")
     end
     return CRSF_COMMAND_STATUS.READY, "Execute"
 end
@@ -117,8 +139,7 @@ end
 --- Handles the simple, one-shot "force" accel calibration.
 local function callback_force_accel_cal(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { x = CAL_ACCEL_FORCE_SAVE })
-        gcs:send_text(MAV_SEVERITY.INFO, "Accels force calibrated")
+        return run_calibration({ x = CAL_ACCEL_FORCE_SAVE }, "Accels force calibrated", "Accel forcecal")
     end
     return CRSF_COMMAND_STATUS.READY, "Execute"
 end
@@ -126,8 +147,7 @@ end
 --- Handles the simple, one-shot "force" compass calibration.
 local function callback_force_compass_cal(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p2 = CAL_COMPASS_FORCE_SAVE })
-        gcs:send_text(MAV_SEVERITY.INFO, "Compass force calibrated")
+        return run_calibration({ p2 = CAL_COMPASS_FORCE_SAVE }, "Compass force calibrated", "Compass forcecal")
     end
     return CRSF_COMMAND_STATUS.READY, "Execute"
 end
@@ -135,8 +155,7 @@ end
 --- Handles the simple, one-shot AHRS trim.
 local function callback_ahrs_trim(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { x = CAL_ACCEL_TRIM })
-        gcs:send_text(MAV_SEVERITY.INFO, "AHRS trimmed")
+        return run_calibration({ x = CAL_ACCEL_TRIM }, "AHRS trimmed", "AHRS trim")
     end
     return CRSF_COMMAND_STATUS.READY, "Execute"
 end
