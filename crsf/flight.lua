@@ -4,7 +4,7 @@
 local crsf_helper = require('crsf_helper')
 
 -- MAVLink severity for GCS messages
-local MAV_SEVERITY = {INFO = 6, WARNING = 4, ERROR = 3}
+local MAV_SEVERITY = crsf_helper.MAV_SEVERITY
 local CRSF_COMMAND_STATUS = crsf_helper.CRSF_COMMAND_STATUS
 
 -- ####################
@@ -24,6 +24,20 @@ local ek3_src_options = assert(Parameter('EK3_SRC_OPTIONS'), "Failed to find EK3
 local ek3_src1_posxy = assert(Parameter('EK3_SRC1_POSXY'), "Failed to find EK3_SRC1_POSXY")
 local ek3_src1_velxy = assert(Parameter('EK3_SRC1_VELXY'), "Failed to find EK3_SRC1_VELXY")
 local ek3_src1_velz = assert(Parameter('EK3_SRC1_VELZ'), "Failed to find EK3_SRC1_VELZ")
+
+-- EK3_SRCx_POSXY, _VELXY and _VELZ source values
+local EK3_SRC_NONE = 0
+local EK3_SRC_GPS = 3
+local EK3_SRC_OPTFLOW = 5
+
+-- EK3_SRC_OPTIONS bit 0: fuse velocities from every source
+local EK3_SRC_OPT_FUSE_ALL_VEL = 1
+
+-- EK3_RNG_USE_HGT value that never switches height to the range finder
+local EK3_RNG_USE_HGT_DISABLED = -1
+
+-- Indoor preset: use the range finder for height below this percentage of RNGFNDx_MAX
+local INDOOR_RNG_USE_HGT_PCT = 3
 
 -- ####################
 -- # STATE MANAGEMENT
@@ -58,19 +72,19 @@ end
 -- ####################
 
 local outdoor_params = {
-    {param = ek3_rng_use_hgt, value = -1},
-    {param = ek3_src_options, value = 1},
-    {param = ek3_src1_posxy,  value = 3},
-    {param = ek3_src1_velxy,  value = 3},
-    {param = ek3_src1_velz,   value = 3},
+    {param = ek3_rng_use_hgt, value = EK3_RNG_USE_HGT_DISABLED},
+    {param = ek3_src_options, value = EK3_SRC_OPT_FUSE_ALL_VEL},
+    {param = ek3_src1_posxy,  value = EK3_SRC_GPS},
+    {param = ek3_src1_velxy,  value = EK3_SRC_GPS},
+    {param = ek3_src1_velz,   value = EK3_SRC_GPS},
 }
 
 local indoor_params = {
-    {param = ek3_rng_use_hgt, value = 3},
+    {param = ek3_rng_use_hgt, value = INDOOR_RNG_USE_HGT_PCT},
     {param = ek3_src_options, value = 0},
-    {param = ek3_src1_posxy,  value = 0},
-    {param = ek3_src1_velxy,  value = 5},
-    {param = ek3_src1_velz,   value = 0},
+    {param = ek3_src1_posxy,  value = EK3_SRC_NONE},
+    {param = ek3_src1_velxy,  value = EK3_SRC_OPTFLOW},
+    {param = ek3_src1_velz,   value = EK3_SRC_NONE},
 }
 
 -- ####################
@@ -96,9 +110,8 @@ end
 
 --- Sets the initial default value for the env mode menu.
 local function get_default_env_mode_idx()
-    -- Check EK3_SRC_OPTIONS as the key indicator
-    -- 1 = Outdoor (GPS)
-    if ek3_src_options:get() == 1 then
+    -- Only the outdoor preset sets EK3_SRC_OPTIONS to fuse all velocities
+    if ek3_src_options:get() == EK3_SRC_OPT_FUSE_ALL_VEL then
         return 1 -- "Outdoor"
     else
         return 2 -- "Indoor"
