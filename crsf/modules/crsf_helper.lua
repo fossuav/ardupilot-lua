@@ -138,13 +138,36 @@ end
 -- ####################
 local idle_backoff = 0
 
+-- The C++ pairs each answer from any menu script with the oldest popped event,
+-- so every event this script pops must be answered exactly once, even when
+-- handling it fails: one left unanswered puts every later answer one behind
+local awaiting_answer = false
+
+-- the last error reported by protected_event_loop, so each is reported once
+local last_error = nil
+
+-- Answers the event this script popped
+local function answer(packed_data)
+    awaiting_answer = false
+    crsf:send_write_response(packed_data)
+end
+
+-- Answers a popped event nothing else has answered: a READ gets the item's
+-- stored entry and a WRITE has its payload sent back
+local function answer_unanswered()
+    if awaiting_answer then
+        awaiting_answer = false
+        crsf:send_response()
+    end
+end
+
+-- every menu item read waits for this loop, so keep it fast when armed too
+local IDLE_DELAY = 200  -- 5.0 Hz idle polling
+local ACTIVE_DELAY = 20   -- 50 Hz active polling
+
 -- This function runs as an independent loop for each script.
 -- It uses the peek/pop API to safely coexist with other menu scripts.
 local function event_loop()
-    -- every menu item read waits for this loop, so keep it fast when armed too
-    local IDLE_DELAY = 200  -- 5.0 Hz idle polling
-    local ACTIVE_DELAY = 20   -- 50 Hz active polling
-
     -- ## 1. Peek at the event queue to see if there's anything to do ##
     local count, param_id, payload, events = crsf:peek_menu_event()
 
@@ -171,6 +194,7 @@ local function event_loop()
     -- ## 3. Pop the event from the queue ##
     -- This is critical: pop the event before handling it.
     crsf:pop_menu_event()
+    awaiting_answer = true
 
     -- ## 4. Process the event (it's ours) ##
 
@@ -179,24 +203,22 @@ local function event_loop()
         if item_def.type == 'SELECTION' then
             local packed_data = create_selection_entry(item_def.name, item_def.options,
                 item_def.current_idx, item_def.unit)
-            crsf:send_write_response(packed_data)
+            answer(packed_data)
         elseif item_def.type == 'COMMAND' then
             -- Respond with the command's *current* state
             local packed_data = create_command_entry(item_def.name, item_def.status, item_def.info)
-            crsf:send_write_response(packed_data)
+            answer(packed_data)
         elseif item_def.type == 'INFO' then
             local packed_data = create_info_entry(item_def.name, item_def.info)
-            crsf:send_write_response(packed_data)
+            answer(packed_data)
         elseif item_def.type == 'NUMBER' then
             -- Respond with the number's *current* state
             local packed_data = create_number_entry(item_def.name, item_def.current_val, item_def.min,
                 item_def.max, item_def.default, item_def.dpoint, item_def.step, item_def.unit)
-            crsf:send_write_response(packed_data)
+            answer(packed_data)
         else
-            -- Send generic response if type not handled explicitly for read
-            -- Note: send_response() is deprecated, but kept for potential backward compatibility
-            -- or if a generic case is truly needed. It uses the popped context.
-            crsf:send_response()
+            -- Any other type is answered with its stored entry
+            answer_unanswered()
         end
     end
 
@@ -207,15 +229,15 @@ local function event_loop()
             if item_def.type == 'COMMAND' then
                  -- Respond with current state even if no callback
                  local packed_data = create_command_entry(item_def.name, item_def.status, item_def.info)
-                 crsf:send_write_response(packed_data)
+                 answer(packed_data)
             elseif item_def.type == 'SELECTION' then
                  local packed_data = string.pack('>B', item_def.current_idx - 1)
-                 crsf:send_write_response(packed_data)
+                 answer(packed_data)
             elseif item_def.type == 'NUMBER' then
                  local scale = 10^(item_def.dpoint or 0)
                  local packed_value = math.floor(item_def.current_val * scale + 0.5)
                  local packed_data = string.pack('>i4', packed_value)
-                 crsf:send_write_response(packed_data)
+                 answer(packed_data)
             end
             goto reschedule -- Skip callback logic
         end
@@ -224,7 +246,8 @@ local function event_loop()
 
         -- Determine the new value from the payload and call the user's callback.
         -- The payload comes from the transmitter: a short payload or an
-        -- out-of-range selection is ignored and the current state sent back.
+        -- out-of-range selection is ignored and the current state sent back,
+        -- and a number is clamped to the item's range.
         if item_def.type == 'SELECTION' then
             if #payload >= 1 then
                 local selected_idx = string.unpack(">B", payload) + 1
@@ -241,7 +264,10 @@ local function event_loop()
             end
         elseif item_def.type == 'COMMAND' then
             -- Pass the specific command action to the callback
-            local command_action = #payload >= 1 and string.unpack(">B", payload)
+            local command_action = nil
+            if #payload >= 1 then
+                command_action = string.unpack(">B", payload)
+            end
             -- Check for START, CONFIRM, CANCEL, or POLL
             if command_action == CRSF_COMMAND_STATUS.POLL or
                command_action == CRSF_COMMAND_STATUS.START or
@@ -287,33 +313,40 @@ local function event_loop()
         if item_def.type == 'COMMAND' then
             -- Respond with the current item_def status/info
             local packed_data = create_command_entry(item_def.name, item_def.status, item_def.info)
-            crsf:send_write_response(packed_data)
+            answer(packed_data)
         elseif item_def.type == 'SELECTION' then
             -- The value is the 0-based index of the selection
             local packed_data = string.pack('>B', item_def.current_idx - 1)
-            crsf:send_write_response(packed_data)
+            answer(packed_data)
         elseif item_def.type == 'NUMBER' then
             -- The value is the 4-byte int32_t
             local scale = 10^(item_def.dpoint or 0)
             local packed_value = math.floor(item_def.current_val * scale + 0.5)
             local packed_data = string.pack('>i4', packed_value)
-            crsf:send_write_response(packed_data)
+            answer(packed_data)
         end
     end
 
     ::reschedule::
+    -- an item with no WRITE handling, such as INFO, still needs its answer
+    answer_unanswered()
+
     -- ## 5. Reschedule the loop ##
-    -- Use the active delay.
     return event_loop, ACTIVE_DELAY
 end
 
 -- Runs event_loop under pcall, so an error is reported and the menu keeps
--- running instead of the error stopping the whole script.
+-- running instead of the error stopping the whole script. The event it was
+-- handling is still answered, by answer_unanswered().
 local function protected_event_loop()
     local success, result, delay = pcall(event_loop)
     if not success then
-        gcs:send_text(MAV_SEVERITY.ERROR, "CRSF menu error: " .. tostring(result))
-        return protected_event_loop, 1000
+        answer_unanswered()
+        if result ~= last_error then
+            gcs:send_text(MAV_SEVERITY.ERROR, "CRSF menu error: " .. tostring(result))
+            last_error = result
+        end
+        return protected_event_loop, ACTIVE_DELAY
     end
     return protected_event_loop, delay
 end
