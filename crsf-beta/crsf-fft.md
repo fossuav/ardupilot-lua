@@ -15,7 +15,7 @@ This tool allows pilots to:
 
 ### 2.1. Prerequisites
 
-1. **FFT-enabled firmware:** Your flight controller must have FFT support compiled in (`HAL_GYROFFT_ENABLED`).
+1. **FFT-enabled firmware:** Your flight controller must have FFT support compiled in (`HAL_GYROFFT_ENABLED`), and the FFT visualization feature: the `FFT_VIS_MASK` parameter and the FFT_VIS_PAN and FFT_VIS_ZOOM RC options (186 and 187). ArduPilot master does not have visualization yet, so this needs a firmware build that adds it.
 2. **FFT enabled:** Set `FFT_ENABLE = 1` in your parameters.
 3. **Lua scripting enabled:** Set `SCR_ENABLE = 1`.
 4. **CRSF telemetry:** Ensure your CRSF receiver has telemetry enabled and `RC_OPTIONS` does not disable CRSF telemetry.
@@ -26,13 +26,13 @@ This tool allows pilots to:
 Two files are required:
 
 1. `crsf-fft.lua` - The FFT configuration menu script
-2. `crsf_helper.lua` - The CRSF menu helper library
+2. `crsf_helper.lua` - The CRSF menu helper library, in `crsf/modules/` in this repository
 
 **Installation Steps:**
 
 1. Power down your flight controller and remove the SD card.
-2. Navigate to the `APM/scripts/` directory on the SD card. Create it if it doesn't exist.
-3. Copy both `crsf-fft.lua` and `crsf_helper.lua` into the `APM/scripts/` directory.
+2. Copy `crsf-fft.lua` into `APM/scripts/` on the SD card, creating the directory if it doesn't exist.
+3. Copy `crsf_helper.lua` into `APM/scripts/modules/`. `require()` only looks for modules there, so the menu cannot load without it.
 4. Safely eject the SD card and re-insert it into your flight controller.
 5. Power on your flight controller. The script will load automatically.
 
@@ -212,8 +212,9 @@ A read-only info field showing the current state:
 
 A command to reboot the flight controller:
 - Shows **"No changes"** if no reboot-requiring parameters have been changed
-- Shows **"Confirm?"** if configuration was changed
-- Press to confirm and trigger an immediate reboot
+- Shows **"Reboot"** once a setting that needs a reboot has changed
+- Press it to reboot the flight controller
+- Refused while the vehicle is armed, showing **"Disarm first"**
 
 ## 4. Usage Workflow
 
@@ -228,7 +229,7 @@ A command to reboot the flight controller:
 
 ### 4.2. In-Field Configuration
 
-1. Access the **"FFT Spectrum"** menu on your transmitter
+1. Access the **"Noise Spectrum"** menu on your transmitter
 2. Set **Enable** to **On** to start visualization
 3. Optionally adjust **Axis** to focus on specific gyro axes
 4. Adjust **Averaging** to "Medium" for a stable display
@@ -265,7 +266,7 @@ A command to reboot the flight controller:
 
 **Menu doesn't appear:**
 - Verify `SCR_ENABLE = 1` and reboot
-- Check that both `.lua` files are in `APM/scripts/`
+- Check that `crsf-fft.lua` is in `APM/scripts/` and `crsf_helper.lua` in `APM/scripts/modules/`
 - Ensure CRSF telemetry is working
 
 **"FFT_ENABLE not found" error:**
