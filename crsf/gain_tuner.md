@@ -1,96 +1,75 @@
-# **ArduPilot CRSF Gain Tuner \- User Manual**
+# CRSF Gain Tuner
 
-## **1\. Introduction**
+`gain_tuner.lua` lets you adjust Copter's rate and angle gains in flight
+from your transmitter over CRSF, and set up autotune and logging, without
+a laptop. The menu appears as **Gain Tuner**. It needs Copter: the script
+stops at load if any of the `ATC_`, `AUTOTUNE_`, `INS_LOG_BAT_` or `LOG_`
+parameters it uses is missing.
 
-The ArduPilot CRSF Gain Tuner is a powerful Lua script that provides an intuitive menu system directly on your CRSF-compatible transmitter (such as EdgeTX or OpenTX). It allows for rapid in-flight tuning of PID and Angle P gains without the need for a laptop or GCS connection.
+## Installation
 
-This tool is designed for pilots who want to refine their aircraft's performance quickly and efficiently, offering features like percentage-based adjustments, stateful menus that reflect your current settings, and integrated utility functions for logging and Autotune.
+- Copy `gain_tuner.lua` to `APM/scripts/` on the flight controller's
+  microSD card.
+- Copy `modules/crsf_helper.lua` to `APM/scripts/modules/`. `require()`
+  only looks for modules there, so the menu cannot load without it.
+- Set `SCR_ENABLE` to 1 and reboot.
 
-## **2\. Prerequisites & Installation**
+`update_scripts.py --connect <port> --restart crsf` uploads both, keeping
+that layout.
 
-### **2.1. Prerequisites**
+## Menu
 
-Before installing the script, you must enable Lua scripting in ArduPilot.
+Changes apply at once but are not saved until you use the matching Save
+command. Each area has its own Save and Revert, because TBS firmware
+returns to the scripts root when you leave a sub-menu.
 
-1. Connect your flight controller to a Ground Control Station (e.g., Mission Planner, QGroundControl).  
-2. Navigate to the full parameter list.  
-3. Set the SCR\_ENABLE parameter to 1\.  
-4. For full menu functionality on your transmitter, ensure RC\_OPTIONS does not disable CRSF Telemetry (bit 8 should be 0\) and CRSF\_TELEM\_HID is enabled on your CRSF receiver.  
-5. Reboot the flight controller.
+### Roll Gain, Pitch Gain, Yaw Gain
 
-### **2.2. Installation**
+Scale the axis gains by +50%, +25%, +10%, +5%, Hold, -5%, -10%, -25% or
+-50% of their baseline: the values when the script started or when the
+gains were last saved. Hold restores the baseline. The suffix shows which
+gains are scaled: (All), (P), (I), (D) or (A) for angle P.
 
-The Gain Tuner requires two files to be installed on your flight controller's SD card:
+Save Gains and Revert Gains, at the top level, act on these gains only.
 
-1. gain\_tuner.lua: The main script containing the tuning logic.  
-2. crsf\_helper.lua: A necessary library that manages the CRSF menu system.
+### Settings
 
-**Installation Steps:**
+- **Gains to Tune** chooses which gains the axis selections scale: All,
+  P, I, D or AngP (`ATC_ANG_xxx_P`). It returns to All at every boot.
 
-1. Power down your flight controller and remove the SD card.  
-2. Insert the SD card into a computer.  
-3. Navigate to the APM/scripts/ directory on the SD card. If this directory does not exist, create it.  
-4. Copy both gain\_tuner.lua and crsf\_helper.lua into the APM/scripts/ directory.  
-5. Safely eject the SD card and re-insert it into your flight controller.  
-6. Power on your flight controller. The script will automatically be loaded.
+### Autotune
 
-## **3\. Configuration & Menu Overview**
+- **Setup** sets `AUTOTUNE_AXES`: None (0), Roll/Pitch (3), Yaw (4) or
+  Yaw D (8). Any choice but None also sets `AUTOTUNE_AGGR` to 0.075 and
+  `AUTOTUNE_MIN_D` to 0.0003.
+- **Backoff** sets `AUTOTUNE_GMBK`: Soft Tune 0.25, Firm Tune 0.1.
+- **Save Autotune** and **Revert Autotune** act on those four
+  `AUTOTUNE_` parameters.
 
-To access the Gain Tuner, navigate to the "Lua Scripts" or "Tools" menu on your transmitter. You should see an entry named **"Gain Tuner"**.
+### Logging
 
-### **3.1. Main Tuning Menu**
+- **Batch Logging** On sets `INS_LOG_BAT_CNT` 2048, `INS_LOG_BAT_LGCT` 32,
+  `INS_LOG_BAT_LGIN` 10, `INS_LOG_BAT_MASK` 3 and `INS_LOG_BAT_OPT` 4; Off
+  sets `INS_LOG_BAT_MASK` 0.
+- **Log Mode** Normal clears both fast attitude logging (`LOG_BITMASK`
+  bit 0) and replay logging. Fast Attitude sets bit 0 and clears replay
+  logging. Replay sets `LOG_REPLAY` 1 and `LOG_DISARMED` 2 and clears
+  bit 0.
+- **Save Logging** and **Revert Logging** act on the `INS_LOG_BAT_` and
+  `LOG_` parameters above.
+- **Erase All Logs** asks for confirmation, then erases every log. It is
+  refused while armed, and only appears on firmware that provides
+  `logger:EraseAll()`, which ArduPilot master does not.
 
-This is the main screen where you will spend most of your time. It provides sliders for adjusting the gains for each primary axis.
+### Save All and Revert All
 
-* **Roll Gain (All):** Adjusts Roll axis gains. The suffix (All) indicates it will modify P, I, D, and Angle P gains simultaneously by default.  
-* **Pitch Gain (All):** Adjusts Pitch axis gains.  
-* **Yaw Gain (All):** Adjusts Yaw axis gains.
+Save or revert the gains, autotune and logging settings together.
 
-The sliders are percentage-based relative to the values present when the script started (or when they were last saved). "Hold" represents 0% change.
+## A Tuning Session
 
-### **3.2. Settings Menu**
-
-This submenu allows you to select which specific gains are affected by the main sliders. This setting is now saved and will persist across reboots.
-
-* **Gains to Tune:** Choose from:  
-  * All: (Default) Adjusts P, I, D, and Angle P gains together.  
-  * P: Adjusts only the Rate P gain for each axis.  
-  * I: Adjusts only the Rate I gain for each axis.  
-  * D: Adjusts only the Rate D gain for each axis.  
-  * AngP: Adjusts only the Angle P (stabilize) gain for each axis.
-
-When you change this setting, the titles on the main menu will update to reflect your choice (e.g., "Roll Gain (P)").
-
-### **3.3. Autotune Menu**
-
-This submenu provides convenient shortcuts for configuring an Autotune session. The menu will automatically display the currently configured parameter values.
-
-* **Setup:** Selects which axes will be tuned (AUTOTUNE\_AXES).  
-* **Backoff:** Sets how aggressively the new gains are applied (AUTOTUNE\_GMBK).
-
-### **3.4. Logging Menu**
-
-This menu provides tools for managing flight logs. The menu will reflect the current parameter settings on startup.
-
-* **Batch Logging:** Enables high-rate, post-flight logging of IMU data.  
-* **Fast Attitude Log:** Toggles the ATTITUDE\_FAST bit in the LOG\_BITMASK.  
-* **Erase All Logs:** A command to wipe all flight logs from the SD card. **Use with caution, as this cannot be undone.**
-
-### **3.5. Save & Revert Menu**
-
-This menu is for managing all of your tuned settings.
-
-* **Save All Settings:** Writes all current PID gains and any changed Autotune/Logging parameters to permanent memory. After saving, these new values become the baseline for future adjustments.  
-* **Revert All Settings:** Resets all PID gains and Autotune/Logging parameters back to the values they had when the script first started (or the last time they were saved). The entire menu will update to reflect the reverted state.
-
-## **4\. Usage Workflow \- A Typical Tuning Session**
-
-1. **Pre-flight:** Install the scripts and ensure your aircraft has a stable baseline tune.  
-2. **Access Menu:** In flight, access the "Gain Tuner" menu on your transmitter.  
-3. **Select Gains:** Go to Settings \-\> Gains to Tune and select which gains you want to adjust (e.g., P for initial tuning).  
-4. **Make Adjustments:** Return to the main menu. Fly the aircraft and make small adjustments using the sliders. For example, increase Roll Gain (P) by \+5% and observe the response.  
-5. **Iterate:** Continue making small adjustments to P, I, and D gains across the axes until you are satisfied with the aircraft's response.  
-6. **Save:** Once you are happy with the tune, navigate to Save & Revert \-\> Save All Settings. This will make your changes permanent.  
-7. **Post-flight:** Use the Logging menu to manage logs for offline analysis if needed.
-
-**Happy Tuning\!**
+1. Start from a stable tune, and choose Gains to Tune before take-off.
+2. In flight, step one axis at a time, e.g. Roll Gain +5%, and watch the
+   response.
+3. Use Hold or Revert Gains to return to the baseline.
+4. When you are happy, Save Gains. The saved values become the new
+   baseline, and the selections return to Hold.
