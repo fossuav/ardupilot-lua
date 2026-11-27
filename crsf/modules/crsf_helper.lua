@@ -222,18 +222,26 @@ local function event_loop()
 
         local new_value = nil
 
-        -- Determine the new value from the payload and call the user's callback
+        -- Determine the new value from the payload and call the user's callback.
+        -- The payload comes from the transmitter: a short payload or an
+        -- out-of-range selection is ignored and the current state sent back.
         if item_def.type == 'SELECTION' then
-            local selected_index_zero_based = string.unpack(">B", payload)
-            item_def.current_idx = selected_index_zero_based + 1
-            new_value = item_def.options[item_def.current_idx]
+            if #payload >= 1 then
+                local selected_idx = string.unpack(">B", payload) + 1
+                if selected_idx <= #item_def.options then
+                    item_def.current_idx = selected_idx
+                    new_value = item_def.options[selected_idx]
+                end
+            end
         elseif item_def.type == 'NUMBER' then
-            local raw_value = string.unpack(">l", payload)
-            local scale = 10^(item_def.dpoint or 0)
-            new_value = raw_value / scale
+            if #payload >= 4 then
+                local raw_value = string.unpack(">l", payload)
+                local scale = 10^(item_def.dpoint or 0)
+                new_value = math.max(item_def.min, math.min(item_def.max, raw_value / scale))
+            end
         elseif item_def.type == 'COMMAND' then
             -- Pass the specific command action to the callback
-            local command_action = string.unpack(">B", payload)
+            local command_action = #payload >= 1 and string.unpack(">B", payload)
             -- Check for START, CONFIRM, CANCEL, or POLL
             if command_action == CRSF_COMMAND_STATUS.POLL or
                command_action == CRSF_COMMAND_STATUS.START or
@@ -299,6 +307,17 @@ local function event_loop()
     return event_loop, ACTIVE_DELAY
 end
 
+-- Runs event_loop under pcall, so an error is reported and the menu keeps
+-- running instead of the error stopping the whole script.
+local function protected_event_loop()
+    local success, result, delay = pcall(event_loop)
+    if not success then
+        gcs:send_text(MAV_SEVERITY.ERROR, "CRSF menu error: " .. tostring(result))
+        return protected_event_loop, 1000
+    end
+    return protected_event_loop, delay
+end
+
 -- ####################
 -- # PUBLIC API
 -- ####################
@@ -324,7 +343,7 @@ function helper.register_menu(menu_definition)
     end
 
     -- Start this script's independent, persistent event loop.
-    return event_loop, 2000
+    return protected_event_loop, 2000
 end
 
 return helper
