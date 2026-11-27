@@ -460,6 +460,28 @@ local function on_backoff_change(selection)
     end
 end
 
+-- Callback for Erase All Logs. Erasing cannot be undone, so it asks for
+-- confirmation, and it is refused while armed, where the logger would ignore it.
+local function on_erase_logs(command_action)
+    local erase_action = command_action == CRSF_COMMAND_STATUS.START or
+                         command_action == CRSF_COMMAND_STATUS.CONFIRM
+    if erase_action and arming:is_armed() then
+        gcs:send_text(MAV_SEVERITY.WARNING, "Disarm to erase logs")
+        return CRSF_COMMAND_STATUS.READY, "Disarm first"
+    end
+    if command_action == CRSF_COMMAND_STATUS.START then
+        return CRSF_COMMAND_STATUS.CONFIRMATION_NEEDED, "Erase all logs?"
+    elseif command_action == CRSF_COMMAND_STATUS.CONFIRM then
+        logger:EraseAll()
+        gcs:send_text(MAV_SEVERITY.INFO, "Logs erased!")
+        return CRSF_COMMAND_STATUS.READY, "Erased!"
+    elseif command_action == CRSF_COMMAND_STATUS.CANCEL then
+        return CRSF_COMMAND_STATUS.READY, "Erase"
+    end
+    -- POLL must not collapse a pending confirmation, so keep the current state
+    return nil
+end
+
 -- Callback for the Batch Logging on/off selection
 local function on_batch_log_change(selection)
     if selection == "On" then
@@ -562,6 +584,36 @@ log_mode_item = {
     callback = on_log_mode_change
 }
 
+-- Logging sub-menu items; the erase commands are added below where supported.
+local logging_items = {
+    batch_log_item,
+    log_mode_item,
+    {
+        type = 'COMMAND',
+        name = "Save Logging",
+        info = "Confirm Save (Permanent)?",
+        callback = function(command_action)
+            if command_action == CRSF_COMMAND_STATUS.START then
+                save_logging()
+                return CRSF_COMMAND_STATUS.READY, "Saved!"
+            end
+            return CRSF_COMMAND_STATUS.READY, "Confirm Save (Permanent)?"
+        end
+    },
+    {
+        type = 'COMMAND',
+        name = "Revert Logging",
+        info = "Confirm Revert?",
+        callback = function(command_action)
+            if command_action == CRSF_COMMAND_STATUS.START then
+                revert_logging()
+                return CRSF_COMMAND_STATUS.READY, "Reverted!"
+            end
+            return CRSF_COMMAND_STATUS.READY, "Confirm Revert?"
+        end
+    },
+}
+
 -- This table defines the complete menu structure.
 local menu_definition = {
     name = "Gain Tuner", -- The root menu name
@@ -623,48 +675,7 @@ local menu_definition = {
         {
             type = 'MENU',
             name = "Logging",
-            items = {
-                batch_log_item,
-                log_mode_item,
-                {
-                    type = 'COMMAND',
-                    name = "Save Logging",
-                    info = "Confirm Save (Permanent)?",
-                    callback = function(command_action)
-                        if command_action == CRSF_COMMAND_STATUS.START then
-                            save_logging()
-                            return CRSF_COMMAND_STATUS.READY, "Saved!"
-                        end
-                        return CRSF_COMMAND_STATUS.READY, "Confirm Save (Permanent)?"
-                    end
-                },
-                {
-                    type = 'COMMAND',
-                    name = "Revert Logging",
-                    info = "Confirm Revert?",
-                    callback = function(command_action)
-                        if command_action == CRSF_COMMAND_STATUS.START then
-                            revert_logging()
-                            return CRSF_COMMAND_STATUS.READY, "Reverted!"
-                        end
-                        return CRSF_COMMAND_STATUS.READY, "Confirm Revert?"
-                    end
-                },
-                {type = 'INFO', name = "Warning", info = "Erase is final"},
-                {
-                    type = 'COMMAND',
-                    name = "Erase All Logs",
-                    info = "Confirm Erase?",
-                    callback = function(command_action)
-                        if command_action == CRSF_COMMAND_STATUS.START then
-                            logger:EraseAll()
-                            gcs:send_text(MAV_SEVERITY.INFO, "Logs erased!")
-                            return CRSF_COMMAND_STATUS.READY, "Erased!"
-                        end
-                        return CRSF_COMMAND_STATUS.READY, "Confirm Erase?"
-                    end
-                },
-            }
+            items = logging_items
         },
         -- ====== GAIN SAVE & REVERT (top-level gains) ======
         {
@@ -733,6 +744,18 @@ sync_menu_selections_to_params = function()
     backoff_item.current_idx = get_backoff_idx()
     batch_log_item.current_idx = get_batch_log_idx()
     log_mode_item.current_idx = get_log_mode_idx()
+end
+
+-- logger:EraseAll() is not bound on every firmware, so only offer erasing
+-- where it is, rather than a command that can only fail.
+if logger and logger.EraseAll then
+    table.insert(logging_items, {type = 'INFO', name = "Warning", info = "Erase is final"})
+    table.insert(logging_items, {
+        type = 'COMMAND',
+        name = "Erase All Logs",
+        info = "Erase",
+        callback = on_erase_logs
+    })
 end
 
 -- 1. Register this script's menu definition with the helper.
