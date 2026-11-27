@@ -14,7 +14,9 @@ local MAV_CMD_DO_START_MAG_CAL = 42424
 local MAV_CMD_DO_ACCEPT_MAG_CAL = 42425
 local MAV_CMD_DO_CANCEL_MAG_CAL = 42426
 
--- MAV_CMD_PREFLIGHT_CALIBRATION argument values (MAVLink PREFLIGHT_CALIBRATION_*)
+-- MAV_CMD_PREFLIGHT_CALIBRATION argument values (MAVLink PREFLIGHT_CALIBRATION_*).
+-- COMMAND_INT carries param5 as x, and run_command_int reads only p1-p4, x, y
+-- and z, so the param5 values are sent as x.
 local CAL_GYRO = 1                 -- param1
 local CAL_COMPASS_FORCE_SAVE = 76  -- param2
 local CAL_ACCEL_TRIM = 2           -- param5
@@ -106,7 +108,7 @@ end
 --- Handles the simple, one-shot accel calibration.
 local function callback_accel_cal(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p5 = CAL_ACCEL_SIMPLE })
+        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { x = CAL_ACCEL_SIMPLE })
         gcs:send_text(MAV_SEVERITY.INFO, "Accels calibrated")
     end
     return CRSF_COMMAND_STATUS.READY, "Execute"
@@ -115,7 +117,7 @@ end
 --- Handles the simple, one-shot "force" accel calibration.
 local function callback_force_accel_cal(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p5 = CAL_ACCEL_FORCE_SAVE })
+        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { x = CAL_ACCEL_FORCE_SAVE })
         gcs:send_text(MAV_SEVERITY.INFO, "Accels force calibrated")
     end
     return CRSF_COMMAND_STATUS.READY, "Execute"
@@ -133,7 +135,7 @@ end
 --- Handles the simple, one-shot AHRS trim.
 local function callback_ahrs_trim(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
-        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { p5 = CAL_ACCEL_TRIM })
+        gcs:run_command_int(MAV_CMD_PREFLIGHT_CALIBRATION, { x = CAL_ACCEL_TRIM })
         gcs:send_text(MAV_SEVERITY.INFO, "AHRS trimmed")
     end
     return CRSF_COMMAND_STATUS.READY, "Execute"
