@@ -26,6 +26,8 @@ Example Usage:
 
 3. Sync with verbose output without restarting:
    ./update_scripts.py --connect /dev/ttyACM0 -v /path/to/local/scripts
+
+AP_FLAKE8_CLEAN
 """
 
 import argparse
@@ -34,10 +36,9 @@ import platform
 import re
 import subprocess
 import sys
-import time
 import traceback
 from pymavlink import mavutil
-from pymavlink.mavftp import MAVFTP, FtpError, DirectoryEntry
+from pymavlink.mavftp import MAVFTP, FtpError
 
 
 def maybe_relaunch_under_windows_python(args):
@@ -97,6 +98,7 @@ def maybe_relaunch_under_windows_python(args):
     env = dict(os.environ, UPDATE_SCRIPTS_WSL2_RELAUNCHED="1")
     sys.exit(subprocess.call(cmd, env=env))
 
+
 def ensure_remote_dir(ftp: MAVFTP, remote_path: str, verbose: bool = False):
     """
     Ensures a full directory path exists on the remote, creating parts as needed.
@@ -113,6 +115,7 @@ def ensure_remote_dir(ftp: MAVFTP, remote_path: str, verbose: bool = False):
             if result.error_code not in [FtpError.Success, FtpError.FileExists]:
                 result.display_message()
                 raise RuntimeError(f"Failed to create directory {current_remote_path}")
+
 
 def sync_directory(connect_str: str, source_dir: str, verbose: bool = False, restart: bool = False):
     """
@@ -146,7 +149,7 @@ def sync_directory(connect_str: str, source_dir: str, verbose: bool = False, res
         print(f"Connecting to vehicle on: {connect_str}")
         os.environ['MAVLINK20'] = '1'
         master = mavutil.mavlink_connection(connect_str, source_system=255)
-        
+
         print("Waiting for heartbeat...")
         master.wait_heartbeat(timeout=10)
         print("Heartbeat received. Vehicle is connected.")
@@ -182,7 +185,7 @@ def sync_directory(connect_str: str, source_dir: str, verbose: bool = False, res
         successful_uploads = 0
         for i, (local_path, remote_path) in enumerate(files_to_upload):
             filename = os.path.basename(local_path)
-            
+
             progress = (i + 1) / total_files
             bar_length = 40
             filled_length = int(bar_length * progress)
@@ -211,7 +214,7 @@ def sync_directory(connect_str: str, source_dir: str, verbose: bool = False, res
                 print(f"\n  [FAILURE] An exception occurred during upload of '{filename}'. Reason: {e}")
                 ftp.cmd_cancel()
                 ftp.process_ftp_reply('cancel', timeout=5)
-        
+
         sys.stdout.write('\n')
 
         # --- Step 4: Final Report ---
@@ -219,7 +222,7 @@ def sync_directory(connect_str: str, source_dir: str, verbose: bool = False, res
         print(f"Successfully uploaded {successful_uploads} of {total_files} files.")
         if successful_uploads == total_files:
             print("[SUCCESS] All files were synced successfully.")
-            
+
             # --- Step 5: Restart scripting engine if requested ---
             if restart:
                 print("Sending command to restart scripting engine...")
@@ -241,6 +244,7 @@ def sync_directory(connect_str: str, source_dir: str, verbose: bool = False, res
         if master and getattr(master, 'close', None):
             master.close()
             print("\nConnection closed.")
+
 
 def directory_exists(ftp: MAVFTP, path: str, verbose: bool = False) -> bool:
     """Checks if a directory exists by listing its parent."""
@@ -265,7 +269,7 @@ def directory_exists(ftp: MAVFTP, path: str, verbose: bool = False) -> bool:
             print(f"[DEBUG] Directory listing for '{parent_dir}':")
             if not ftp.list_result:
                 print("[DEBUG]   (empty listing)")
-        
+
         for entry in ftp.list_result:
             entry_name = entry.name.strip('\x00').strip()
             if verbose:
@@ -274,7 +278,7 @@ def directory_exists(ftp: MAVFTP, path: str, verbose: bool = False) -> bool:
                 if verbose:
                     print(f"[DEBUG]   >>> Match found for '{target_name}'.")
                 return True
-        
+
         if verbose:
             print(f"[DEBUG] No match found for '{target_name}'.")
         return False
@@ -283,13 +287,15 @@ def directory_exists(ftp: MAVFTP, path: str, verbose: bool = False) -> bool:
             print(f"[DEBUG] An exception occurred in directory_exists: {e}")
         return False
 
+
 def main():
     """Parses command-line arguments and initiates the directory sync."""
     parser = argparse.ArgumentParser(
         description="Recursively upload files from a local directory to /APM/scripts/ on an ArduPilot vehicle.",
         formatter_class=argparse.RawTextHelpFormatter
     )
-    parser.add_argument("--connect", required=True, help="Pymavlink connection string (e.g., udp:127.0.0.1:14550, /dev/ttyUSB0).")
+    parser.add_argument("--connect", required=True,
+                        help="Pymavlink connection string (e.g., udp:127.0.0.1:14550, /dev/ttyUSB0).")
     parser.add_argument("source_directory", help="Local directory of files to upload.")
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable verbose debug output.")
     parser.add_argument("--restart", action="store_true", help="Restart scripting engine on successful upload.")
@@ -297,6 +303,6 @@ def main():
     maybe_relaunch_under_windows_python(args)
     sync_directory(args.connect, args.source_directory, args.verbose, args.restart)
 
+
 if __name__ == "__main__":
     main()
-
