@@ -37,4 +37,6 @@ station naming the calibration and its MAVLink result.
 
 Backing out of the compass calibration leaves it running so you can watch
 its progress messages; it saves itself when it succeeds. Pressing Accept
-before it has finished says so rather than accepting anything.
+stops it, so press it only once the calibration has finished: pressed
+early, nothing is saved, the item shows **Failed** and the ground station
+is told the calibration stopped.

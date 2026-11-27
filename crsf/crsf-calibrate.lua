@@ -23,8 +23,9 @@ local CAL_ACCEL_TRIM = 2           -- param5
 local CAL_ACCEL_SIMPLE = 4         -- param5
 local CAL_ACCEL_FORCE_SAVE = 76    -- param5
 
--- gcs:run_command_int result for a command that succeeded
+-- gcs:run_command_int results
 local MAV_RESULT_ACCEPTED = 0
+local MAV_RESULT_TEMPORARILY_REJECTED = 1  -- e.g. within 5s of the last calibration
 
 -- This script-local variable tracks the state of the multi-step compass calibration
 local compass_cal_running = false
@@ -49,7 +50,11 @@ local function run_calibration(args, done_text, name)
         gcs:send_text(MAV_SEVERITY.INFO, done_text)
         return CRSF_COMMAND_STATUS.READY, "Execute"
     end
-    gcs:send_text(MAV_SEVERITY.WARNING, string.format("%s failed (MAV_RESULT %s)", name, tostring(result)))
+    if result == MAV_RESULT_TEMPORARILY_REJECTED then
+        gcs:send_text(MAV_SEVERITY.WARNING, name .. " busy, try again")
+    else
+        gcs:send_text(MAV_SEVERITY.WARNING, name .. " failed")
+    end
     return CRSF_COMMAND_STATUS.READY, "Failed"
 end
 
@@ -64,11 +69,8 @@ local function callback_compass_cal(command_action)
             compass_cal_running = false
         end
 
-        -- Start the new calibration
-        local result = gcs:run_command_int(MAV_CMD_DO_START_MAG_CAL, { p3 = 1 })
-        if result ~= MAV_RESULT_ACCEPTED then
-            gcs:send_text(MAV_SEVERITY.WARNING,
-                string.format("Compass cal failed to start (MAV_RESULT %s)", tostring(result)))
+        -- Start the new calibration; if it cannot, the handler says why
+        if gcs:run_command_int(MAV_CMD_DO_START_MAG_CAL, { p3 = 1 }) ~= MAV_RESULT_ACCEPTED then
             return CRSF_COMMAND_STATUS.READY, "Failed"
         end
         compass_cal_running = true
@@ -80,13 +82,13 @@ local function callback_compass_cal(command_action)
     elseif command_action == CRSF_COMMAND_STATUS.CONFIRM then
         -- User pressed "Accept"
         if compass_cal_running then
-            if gcs:run_command_int(MAV_CMD_DO_ACCEPT_MAG_CAL, { p3 = 1 }) == MAV_RESULT_ACCEPTED then
-                gcs:send_text(MAV_SEVERITY.INFO, "Compass calibration accepted")
-                compass_cal_running = false
-            else
-                -- Accept fails until the calibration has finished
-                gcs:send_text(MAV_SEVERITY.INFO, "Compass cal not complete; autosaves on success")
+            -- accepting stops every calibrator, whether or not it had succeeded
+            compass_cal_running = false
+            if gcs:run_command_int(MAV_CMD_DO_ACCEPT_MAG_CAL, { p3 = 1 }) ~= MAV_RESULT_ACCEPTED then
+                gcs:send_text(MAV_SEVERITY.WARNING, "Compass cal stopped: not finished or failed")
+                return CRSF_COMMAND_STATUS.READY, "Failed"
             end
+            gcs:send_text(MAV_SEVERITY.INFO, "Compass calibration accepted")
         end
 
         -- Tell the helper to update the TX UI back to "Execute"
@@ -125,6 +127,7 @@ local function callback_gyro_cal(command_action)
     if command_action == CRSF_COMMAND_STATUS.START then
         return run_calibration({ p1 = CAL_GYRO }, "Gyros calibrated", "Gyro cal")
     end
+    -- Always return to READY state
     return CRSF_COMMAND_STATUS.READY, "Execute"
 end
 
